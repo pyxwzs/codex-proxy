@@ -1,395 +1,142 @@
-# codex-proxy
+# codex-proxy 中文使用指南
 
-[简体中文](README.zh-CN.md)
+[GitHub 镜像发布与 Linux 部署](DOCKER.md) · [接口与模型](#接口与模型)
 
-[Docker and GitHub Actions deployment / Docker 镜像构建与部署](DOCKER.md)
+## 项目来源与改进
 
-## Upstream and changes
+本版本基于 [mehdic/codex-proxy](https://github.com/mehdic/codex-proxy) 的提交 [`da828da`](https://github.com/mehdic/codex-proxy/commit/da828dafa0bb98a932e022edb608e6b35f0a8d9b) 开发。感谢 mehdic 和原项目贡献者提供的 Codex CLI 集成与 OpenAI 兼容接口。本版本沿用 [MIT 许可证](LICENSE)，保留原项目版权声明。
 
-This version builds on [mehdic/codex-proxy](https://github.com/mehdic/codex-proxy) at commit [`da828da`](https://github.com/mehdic/codex-proxy/commit/da828dafa0bb98a932e022edb608e6b35f0a8d9b). Thanks to mehdic and the upstream contributors for the Codex CLI integration and OpenAI-compatible API. This version retains the original copyright notice and [MIT license](LICENSE).
+在原项目基础上，本版本增加了模型目录自动获取与缓存、代理 API 密钥验证、Docker Compose 部署、GitHub Actions 多架构镜像发布和中文文档。
 
-This version adds cached model discovery, proxy API key authentication, Docker Compose deployment, multi-architecture image publishing through GitHub Actions, and Chinese documentation.
+## 工作原理
 
-## Overview
+codex-proxy 把支持 OpenAI 接口的客户端连接到本机或服务器上的 Codex CLI。客户端向代理发送请求，代理通过 `codex app-server` 调用已登录的 Codex 账号。运行时无需打开 Codex 桌面应用。请求会使用该账号的额度，模型权限也由账号决定。
 
-**Use your ChatGPT/Codex subscription through a local OpenAI-compatible API without copying Codex OAuth tokens into another app.**
+| 你想做什么 | 从哪里开始 |
+| --- | --- |
+| 在自己的电脑上试用 | [本地运行](#本地运行) |
+| 把项目上传到 GitHub，在 Linux 上长期运行 | [Docker 部署](#docker-部署) |
+| 已有运行中的代理，想接入 Cherry Studio 等客户端 | [连接客户端](#连接客户端) |
 
-`codex-proxy` wraps the official `codex app-server` over stdio JSON-RPC and exposes a small localhost HTTP API compatible with OpenAI-style clients.
+## 本地运行
 
-```text
-OpenAI-compatible client
-        │ HTTP /v1/chat/completions or /v1/responses
-        ▼
-codex-proxy 127.0.0.1:3466
-        │ stdio JSON-RPC
-        ▼
-codex app-server
-        │ official Codex auth/session
-        ▼
-ChatGPT/Codex entitlement
-```
+准备 Node.js 24。在项目根目录打开 PowerShell 或终端，执行以下命令。已安装并登录 Codex CLI 的用户可跳过前两行。
 
-This follows the same philosophy as [`claude-proxy`](https://github.com/mehdic/claude-proxy): delegate authentication to the official CLI instead of storing subscription tokens in a proxy database.
-
-## Status
-
-v0.4.8 local proxy. Working locally with:
-
-- non-streaming and streaming `/v1/chat/completions`
-- improved `/v1/responses` compatibility for string input, message arrays, mixed content parts, function-call/function-call-output inputs, reasoning/summary/item-reference inputs, and SDK-friendly streaming event aliases
-- `/v1/models`, `/health`, `/healthz/deep`, `/version`, `/metrics`, `/pricing`
-- app-server stdio transport over the official `codex app-server`
-- pooled persistent `codex app-server` workers with one ephemeral thread per request by default
-- opt-in, TTL/LRU-limited sticky Codex session/thread pooling via `CODEX_PROXY_STICKY_SESSIONS=1` + `X-Codex-Proxy-Session-Key` or legacy `CODEX_PROXY_SESSIONS=1` + `X-Codex-Proxy-Session`
-- one-shot fallback mode for eligible pool transport failures before response bytes are committed
-- SSE keepalive comments plus writable-guard hardening for streaming clients and early disconnects
-- env-gated localhost CORS
-- configurable Codex sandbox/approval policy (`CODEX_PROXY_SANDBOX`, `CODEX_PROXY_APPROVAL_POLICY`)
-- usage metadata, cached/reasoning token details where Codex reports them, simulated public API-equivalent cost estimates, and Prometheus metrics
-- composable operational tool bridge: external caller-dispatched tools via OpenClaw/LangChain coexist with Codex-native capabilities, and current code supports multiple emitted tool calls in one assistant turn
-- macOS LaunchAgent templates, installer, release checklist, smoke tests, and local soak harness
-
-The implementation intentionally avoids the experimental Codex WebSocket transport.
-
-## Prerequisites
-
-1. Node.js 20+
-2. Codex CLI installed and authenticated:
-
-```bash
+```sh
 npm install -g @openai/codex
 codex login
-codex exec "Reply OK only."
-```
-
-## Install and run
-
-```bash
-# Run from the root of this version's checkout or extracted source archive.
+codex login status
 npm ci
 npm run build
 npm start
 ```
 
-Default bind: `127.0.0.1:3466`.
+看到 `codex-proxy listening on http://127.0.0.1:3466` 后，保持终端运行。另开终端检查服务，Windows 上可使用 `curl.exe`。
 
-Override port:
+```sh
+curl http://127.0.0.1:3466/health
+curl http://127.0.0.1:3466/v1/models
+```
+
+以上示例假设本地未启用密钥。按 Ctrl+C 停止服务。源码和依赖未变时，下次只需在同一目录执行 `npm start`。
+
+## Docker 部署
+
+1. 把解压后的项目文件推送到自己的 GitHub 仓库，确认包含 [Dockerfile](Dockerfile) 和 [构建工作流](.github/workflows/docker.yml)。
+2. 在 GitHub 的 **Actions → Publish Docker image** 查看构建结果。推送到 `main` 或 `master` 会触发测试和构建，成功后镜像发布到 `ghcr.io/pyxwzs/codex-proxy:latest`。镜像地址使用小写，支持 Linux AMD64 和 ARM64。
+3. 将 [compose.yaml](compose.yaml) 放到服务器的独立目录。按[首次部署步骤](DOCKER.md#linux-首次部署)生成 `.env`、拉取镜像并登录 Codex。镜像内已安装 Node.js 和 Codex CLI。
+
+配置好 `.env` 后，在服务器的部署目录执行以下命令。私有镜像需要先登录 GHCR。
 
 ```bash
-CODEX_PROXY_PORT=3470 npm start
-# or
-node dist/server/standalone.js 3470
+docker compose pull
+docker compose run --rm proxy codex login --device-auth
+docker compose up -d
+docker compose ps
 ```
 
-The standalone server handles `SIGINT` and `SIGTERM` by closing the HTTP server with a configurable grace period (`CODEX_PROXY_SHUTDOWN_GRACE_MS`, default `10000`).
+按终端提示在浏览器完成授权。登录信息保存在 `codex-data` 卷中。更新镜像时保留原部署目录和数据卷，避免执行会删除卷的 `docker compose down -v`。
 
-## Proxy API key
+### 三种凭据分别用在哪里
 
-Set `CODEX_PROXY_API_KEY` in the server environment before startup. Use a separate random token, for example one generated with `openssl rand -hex 32`. Enter that token in the client's API key field. The proxy checks `Authorization: Bearer <token>` before parsing requests, including on health and metrics endpoints. CORS preflight is exempt. Restart to rotate the token.
+| 凭据 | 用途 | 使用位置 |
+| --- | --- | --- |
+| GHCR 访问令牌 | 拉取私有镜像 | 服务器执行 `docker login ghcr.io` 时输入 |
+| Codex 登录凭据 | 授权代理调用 Codex | 由 CLI 登录流程管理，保存在数据卷中 |
+| `CODEX_PROXY_API_KEY` | 验证客户端请求 | 服务器的 `.env` 和客户端的 API Key 字段 |
 
-Non-loopback binds require a key. For containers use `CODEX_PROXY_HOST=0.0.0.0` and publish only `127.0.0.1:3466:3466`. Use an SSH tunnel or HTTPS for remote clients. Keep credentials out of images and source control.
+不要把 `.env` 或 Codex 登录文件上传到 GitHub。代理可以调用 Codex 工具，只向可信用户提供密钥。
 
-## Runtime modes
+## 连接客户端
 
-`codex-proxy` supports two Codex app-server runtime modes:
+选择 **OpenAI 兼容** 类型，按部署位置填写 Base URL。
 
-- `pool` (default): keeps warm persistent `codex app-server --listen stdio://` workers and reuses each worker across sequential requests. Every request still starts a fresh ephemeral Codex thread.
-- `oneshot`: starts a fresh app-server process per request, matching the original v0.2 behavior.
+| 场景 | Base URL |
+| --- | --- |
+| 客户端和代理在同一台机器 | `http://127.0.0.1:3466/v1` |
+| 通过下方 SSH 隧道连接远程服务器 | `http://127.0.0.1:3470/v1` |
 
-Configure the default with:
+Compose 默认只在服务器本机开放端口。远程使用时，在**客户端电脑**执行以下命令，替换用户名和服务器地址，并保持 SSH 连接。
+
+```sh
+ssh -N -L 3470:127.0.0.1:3466 user@server
+```
+
+在客户端的 API Key 字段填写代理密钥原文，无需添加 `Bearer`。仅当本地代理未设置密钥且客户端要求必填时，才可用 `sk-local` 占位。点击获取模型并选择一个账号支持的模型。
+
+### 验证真实对话
+
+以下 Bash 示例适用于使用配套 Compose 配置的服务器。在 `compose.yaml` 所在目录执行。最后一条请求会使用少量 Codex 额度。
 
 ```bash
-CODEX_PROXY_RUNTIME=pool npm start
-CODEX_PROXY_RUNTIME=oneshot npm start
+KEY=$(sed -n 's/^CODEX_PROXY_API_KEY=//p' .env)
+BASE=http://127.0.0.1:3466
+curl -sS -H "Authorization: Bearer $KEY" "$BASE/v1/models"
+curl -sS "$BASE/v1/chat/completions" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"请只回答 37 加 45 的结果。"}]}'
+unset KEY
 ```
 
-Per-request runtime override is ignored unless explicitly enabled:
+检查返回的 `choices[0].message.content` 是否为 `82`。示例省略了模型名，用于验证代理默认模型。需要指定模型时，在请求 JSON 顶层加入 `"model":"模型ID"`。
 
-```bash
-CODEX_PROXY_ALLOW_RUNTIME_OVERRIDE=1 npm start
-curl -H 'X-Codex-Proxy-Runtime: oneshot' ...
-```
+## 接口与模型
 
-Pool controls:
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/health` | 检查代理进程，不发起模型对话 |
+| GET | `/healthz/deep` | 通过 Codex 验证模型调用，可能消耗额度 |
+| GET | `/v1/models` 或 `/models` | 获取 Codex 模型目录 |
+| POST | `/v1/chat/completions` | Chat Completions 对话 |
+| POST | `/v1/responses` | Responses 请求 |
 
-- `CODEX_PROXY_POOL_MAX` default `32`: maximum live app-server workers.
-- `CODEX_PROXY_POOL_TTL_MS` default `600000`: idle worker TTL.
-- `CODEX_PROXY_PREWARM_MODELS` sets the models to prewarm at startup. Defaults to the configured default model.
-- `CODEX_PROXY_INIT_POOL=0`: disables startup prewarm.
-- `CODEX_PROXY_FALLBACK_ON_POOL_FAILURE=0`: disables retrying eligible pool transport failures with one-shot before any HTTP response is committed.
+两个对话接口都支持流式输出。代理只实现了部分 OpenAI 接口，接入前请确认客户端支持表中的接口。
 
-## Opt-in sticky sessions
+模型目录由 Codex 的 `model/list` 提供。首次访问时查询，缓存 5 分钟，到期后的下一次访问触发刷新。查询失败时沿用上次成功的目录，首次失败时只返回默认模型。15 秒后可再次请求刷新。**目录里出现某个模型不代表当前账号一定有调用权限。**
 
-Default behavior is stateless at the Codex thread layer: pooled workers are reused, but every normal request starts a fresh ephemeral Codex thread. A caller gets Codex thread continuity only by opting in.
+## 常用配置
 
-Preferred protocol:
+| 变量 | 默认值或用途 |
+| --- | --- |
+| `CODEX_PROXY_IMAGE` | Compose 拉取的完整镜像地址 |
+| `CODEX_PROXY_API_KEY` | 本地回环监听时可选，配套 Compose 部署必填 |
+| `CODEX_PROXY_DEFAULT_MODEL` | 省略模型名时使用 `gpt-6.3-astra` |
+| `CODEX_PROXY_HOST` | 源码运行时为 `127.0.0.1`，容器内部为 `0.0.0.0` |
+| `CODEX_PROXY_PORT` | 默认 `3466`。使用 Compose 时建议只调整端口映射左侧的宿主机端口 |
 
-1. Start with `CODEX_PROXY_STICKY_SESSIONS=1`.
-2. Send `X-Codex-Proxy-Session-Key: <stable-key>`.
+Compose 从 `.env` 读取镜像地址、密钥和默认模型。修改后执行 `docker compose up -d`。直接运行 `npm start` 时，请在启动前设置进程环境变量。例如在 PowerShell 中用 `$env:CODEX_PROXY_DEFAULT_MODEL = "gpt-6.3-astra"`。启用密钥后，健康检查和模型列表也需要带上认证头。
 
-Legacy protocol remains supported: `CODEX_PROXY_SESSIONS=1` plus `X-Codex-Proxy-Session: <id>`.
+## 更新与排错
 
-Optional request controls:
+GitHub 发布新镜像后，在服务器原部署目录运行 `docker compose pull && docker compose up -d`。查看最近的日志可用 `docker compose logs --tail=80 proxy`。
 
-- `X-Codex-Proxy-Session-Mode: pool|sticky|stateless` — key without a mode defaults to `sticky`; `stateless` forces one-shot for that request.
-- `X-Codex-Proxy-Session-TTL-Seconds: <seconds>` — requested idle TTL, clamped by server config.
-- `X-Codex-Proxy-Session-Reset: 1` — evicts the matching idle sticky session before serving the request.
-- `X-Codex-Proxy-Session-Policy: strict|compatible` — reserved compatibility policy, default `strict`.
+| 现象 | 检查方法 |
+| --- | --- |
+| 返回 401 | 核对客户端 API Key 与服务器密钥。用浏览器直接访问受保护接口通常不会携带认证头 |
+| 健康检查正常，对话失败 | 执行 `docker compose exec proxy codex login status`，再换一个账号支持的模型测试 |
+| 模型列表只有一个或没有更新 | 检查登录状态和代理日志，等缓存到期后再次获取 |
+| 远程客户端连接失败 | 先在服务器验证 3466 端口，再确认本地 SSH 隧道仍在运行，客户端使用 3470 端口 |
+| Windows 提示找不到 node | 在同一个终端执行 `where.exe node` 和 `node -v`，修正 PATH 后重新打开终端 |
 
-Chat Completions and Responses also accept a body extension:
-
-```json
-{
-  "codex_proxy": {
-    "session_key": "app:user:conversation",
-    "session_mode": "sticky",
-    "session_ttl_seconds": 86400,
-    "session_reset": false,
-    "session_policy": "strict"
-  }
-}
-```
-
-When enabled and requested, the proxy keeps one initialized `codex app-server --listen stdio://` worker and one Codex thread for sequential requests with the same hashed session key and compatible model/cwd/instruction/config/sandbox/approval fingerprint. Concurrent requests for the same session are serialized. Sessions are evicted by idle TTL, absolute TTL, LRU, reset, client abort, dead worker, or turn failure. Sticky requests do not fallback to another worker because that would break thread continuity.
-
-Sticky controls:
-
-- `CODEX_PROXY_STICKY_SESSIONS=1`: enables the preferred sticky protocol. `CODEX_PROXY_SESSIONS=1` is still accepted as a legacy enable flag.
-- `CODEX_PROXY_STICKY_DEFAULT_TTL_SECONDS` default derives from `CODEX_PROXY_SESSION_TTL_MS` (`600`).
-- `CODEX_PROXY_STICKY_MIN_TTL_SECONDS` default `60`.
-- `CODEX_PROXY_STICKY_MAX_TTL_SECONDS` default `86400`.
-- `CODEX_PROXY_STICKY_ABSOLUTE_TTL_SECONDS` default `86400`, `0` disables absolute expiry.
-- `CODEX_PROXY_STICKY_MAX_SESSIONS` default derives from `CODEX_PROXY_SESSION_MAX` (`32`).
-- `CODEX_PROXY_STICKY_QUEUE_TIMEOUT_MS` default `120000`.
-- `CODEX_PROXY_STICKY_ALLOW_BODY_OPTIONS` default enabled; set `0` to ignore `codex_proxy` body fields.
-- `CODEX_PROXY_STICKY_KEY_MAX_LENGTH` default `256`.
-
-Raw session keys are hashed before use in diagnostics and are never used as metric labels. Long TTL preserves local Codex app-server/thread continuity only; it is not a guarantee of remote server-side cache warmth.
-
-### Streaming keepalives and visible progress
-
-Streaming responses send two kinds of keepalive signal:
-
-1. **Transport-only SSE comments** — an initial `:ok\n\n` on connection, then idle `:keepalive req_id=... count=...\n\n` comments at the `CODEX_PROXY_KEEPALIVE_MS` interval (default `10000`; `0` disables). These are SSE comments, not `data:` events, so they keep the connection alive without producing OpenAI chunks or visible assistant text.
-
-2. **Visible progress chunks** — when Codex app-server emits truthful long-running work notifications (command execution, file changes), the keepalive path emits newline-terminated assistant content instead of a comment. Chat Completions streams send standard `data:` deltas such as `[Working: using shell…]\n` or `[Working: waiting for shell, 12s…]\n`; Responses streams send equivalent `response.output_text.delta` events. These are real assistant text so that OpenClaw streaming previews and Telegram message previews show that Codex is still working. The proxy never uses zero-width characters, empty deltas, or other invisible padding as fake progress.
-
-All streaming writes (keepalive, delta, finish, error) are guarded against writing to a closed or ended response stream. When a client disconnects mid-stream, the proxy silently drops remaining writes instead of crashing with EPIPE or ERR_STREAM_WRITE_AFTER_END. Client-close cancellation (`client_closed`) errors are suppressed in both streaming error handlers to avoid emitting invalid SSE error events to a dead connection.
-
-## Smoke tests
-
-```bash
-npm run smoke
-```
-
-The smoke script uses localhost only and checks `/health`, `/v1/models`, one non-streaming chat request, and one streaming chat request. It requires a running proxy and an authenticated Codex CLI session.
-
-## Endpoints
-
-| Endpoint | Method | Description |
-|---|---:|---|
-| `/health` | GET | Cheap liveness probe with version and uptime |
-| `/version` | GET | Package name and runtime version |
-| `/healthz/deep` | GET | Starts Codex and runs a tiny turn with `CODEX_PROXY_HEALTH_MODEL` or the default model |
-| `/metrics` | GET | Prometheus-style metrics |
-| `/pricing`, `/v1/pricing` | GET | Public fallback pricing book used for local cost estimates |
-| `/models`, `/v1/models` | GET | OpenAI model list |
-| `/chat/completions`, `/v1/chat/completions` | POST | OpenAI chat-completions-compatible API |
-| `/responses`, `/v1/responses` | POST | OpenAI Responses-style API with text, mixed content markers, function-call context items, streaming aliases, usage, and metadata echoes |
-
-Use `/health` for frequent process checks. Use `/healthz/deep` for readiness diagnostics because it starts `codex app-server` and consumes a small live turn.
-
-## Usage metadata
-
-Codex app-server reports latest-turn usage through official `thread/tokenUsage/updated` notifications. The proxy maps those values into OpenAI-compatible fields:
-
-- Chat Completions: `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_tokens_details.cached_tokens`, and `completion_tokens_details.reasoning_tokens`.
-- Responses: `input_tokens`, `output_tokens`, `total_tokens`, `input_tokens_details.cached_tokens`, and `output_tokens_details.reasoning_tokens`.
-- Local cost estimates: `usage.cost`, `usage.cost_usd`, `usage.estimated`, and `usage.estimate_method`.
-- Non-streaming response headers: `X-Codex-Proxy-Prompt-Tokens`, `X-Codex-Proxy-Completion-Tokens`, `X-Codex-Proxy-Total-Tokens`, `X-Codex-Proxy-Usage-Estimated`, and `X-Codex-Proxy-Estimated-Cost-Usd`.
-
-If Codex does not report usage, the proxy falls back to a conservative local token estimate (`chars / 4` with a word-count floor). Cost is a simulated normal API-cost estimate from public pricing, not actual billing for the Codex subscription/app-server path. Codex does not currently expose Claude-style prompt cache creation/write token counts through app-server, so `cacheWrite`-style accounting is not available here.
-
-## Models
-
-The proxy passes explicit model names through to Codex. Requests without a model use `gpt-6.3-astra` unless overridden by `CODEX_PROXY_DEFAULT_MODEL`.
-
-Both `/models` and `/v1/models` fetch the visible Codex app-server `model/list` catalog on demand. Results are shared for five minutes. If discovery fails, the proxy serves the last successful list or the configured default alone and retries on the next request after 15 seconds. Discovery makes no inference requests. Listed models may still require additional account access.
-
-## OpenClaw example
-
-```jsonc
-{
-  "models": {
-    "providers": {
-      "codex-proxy": {
-        "baseUrl": "http://127.0.0.1:3466/v1",
-        "apiKey": "local",
-        "api": "openai-completions",
-        "authHeader": false,
-        "models": [
-          {
-            "id": "gpt-5.5",
-            "name": "Codex GPT-5.5 via codex-proxy",
-            "api": "openai-completions",
-            "reasoning": true,
-            "input": ["text"],
-            "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-            "contextWindow": 272000,
-            "maxTokens": 65536
-          }
-        ]
-      }
-    }
-  }
-}
-```
-
-More detail: [docs/openclaw.md](docs/openclaw.md).
-
-## Environment variables
-
-| Variable | Default | Effect |
-|---|---:|---|
-| `CODEX_PROXY_PORT` | `3466` | HTTP port |
-| `CODEX_PROXY_API_KEY` | unset | Shared Bearer token. Required for non-loopback listeners. |
-| `CODEX_PROXY_HOST` | `127.0.0.1` | HTTP bind host. Keep localhost unless you really know what you are doing. |
-| `CODEX_PROXY_MAX_BODY` | `8mb` | JSON body limit |
-| `CODEX_PROXY_DEFAULT_MODEL` | `gpt-5.5` | Default model when client omits one |
-| `CODEX_PROXY_RUNTIME` | `pool` | `pool` or `oneshot` app-server runtime |
-| `CODEX_PROXY_ALLOW_RUNTIME_OVERRIDE` | unset | Set `1` to honor `X-Codex-Proxy-Runtime` |
-| `CODEX_PROXY_POOL_MAX` | `32` | Maximum live pooled app-server workers |
-| `CODEX_PROXY_POOL_TTL_MS` | `600000` | Idle worker TTL |
-| `CODEX_PROXY_PREWARM_MODELS` | `gpt-5.5,gpt-5.4-mini` | Comma-separated startup prewarm models |
-| `CODEX_PROXY_INIT_POOL` | enabled | Set `0` to disable startup prewarm |
-| `CODEX_PROXY_FALLBACK_ON_POOL_FAILURE` | enabled | Set `0` to disable pool-to-oneshot retry before response commit |
-| `CODEX_PROXY_KEEPALIVE_MS` | `10000` | SSE comment keepalive interval; `0` disables |
-| `CODEX_PROXY_SESSIONS` | `0` | Legacy enable flag for `X-Codex-Proxy-Session` sticky thread reuse |
-| `CODEX_PROXY_SESSION_TTL_MS` | `600000` | Legacy idle opt-in session TTL fallback |
-| `CODEX_PROXY_SESSION_MAX` | `32` | Legacy maximum active opt-in sessions fallback |
-| `CODEX_PROXY_STICKY_SESSIONS` | `0` | Preferred enable flag for sticky sessions |
-| `CODEX_PROXY_STICKY_DEFAULT_TTL_SECONDS` | `600` | Default sticky idle TTL, derived from `CODEX_PROXY_SESSION_TTL_MS` if unset |
-| `CODEX_PROXY_STICKY_MIN_TTL_SECONDS` | `60` | Minimum requested sticky TTL |
-| `CODEX_PROXY_STICKY_MAX_TTL_SECONDS` | `86400` | Maximum requested sticky TTL |
-| `CODEX_PROXY_STICKY_ABSOLUTE_TTL_SECONDS` | `86400` | Hard max sticky lifetime; `0` disables absolute expiry |
-| `CODEX_PROXY_STICKY_MAX_SESSIONS` | `32` | Maximum active sticky sessions, derived from `CODEX_PROXY_SESSION_MAX` if unset |
-| `CODEX_PROXY_STICKY_QUEUE_TIMEOUT_MS` | `120000` | Maximum wait behind an active turn on the same sticky session |
-| `CODEX_PROXY_STICKY_ALLOW_BODY_OPTIONS` | enabled | Set `0` to ignore `codex_proxy` body extension fields |
-| `CODEX_PROXY_STICKY_KEY_MAX_LENGTH` | `256` | Maximum preferred sticky session key length |
-| `CODEX_PROXY_CODEX_BIN` | `codex` | Codex binary path |
-| `CODEX_PROXY_HEALTH_MODEL` | default model | Model for `/healthz/deep` |
-| `CODEX_PROXY_HEALTH_TIMEOUT_MS` | `30000` | Deep health timeout |
-| `CODEX_PROXY_SHUTDOWN_GRACE_MS` | `10000` | Grace period for SIGINT/SIGTERM shutdown |
-| `CODEX_PROXY_CORS` | unset | Set `1` to allow localhost browser origins |
-| `CODEX_PROXY_SANDBOX` | `read-only` | Codex app-server thread sandbox: `read-only`, `workspace-write`, or `danger-full-access` |
-| `CODEX_PROXY_APPROVAL_POLICY` | `never` | Codex app-server approval policy: `never`, `on-request`, `on-failure`, or `untrusted` |
-| `DEBUG` | unset | Logs app-server stderr snippets for debugging |
-
-### Codex app-server sandbox / approval
-
-Codex Proxy starts Codex app-server threads with explicit sandbox and approval settings. Defaults are intentionally conservative:
-
-```bash
-CODEX_PROXY_SANDBOX=read-only
-CODEX_PROXY_APPROVAL_POLICY=never
-```
-
-Supported sandbox values:
-
-| Value | Meaning | Recommended use |
-|---|---|---|
-| `read-only` | Codex-native tools can inspect but should not write; local network/socket access may be restricted by Codex. | Default for shared, public, or uncertain deployments. |
-| `workspace-write` | Codex may write inside the active workspace while staying constrained outside it. | Coding work where edits are expected but broad host access is not. |
-| `danger-full-access` | Codex runs without the Codex sandbox boundary. | Trusted localhost-only agents where native shell/network/filesystem access is desired. |
-
-Supported approval values: `never`, `on-request`, `on-failure`, `untrusted`.
-
-For this Mac mini trusted local OpenClaw/Codex instance, the LaunchAgent can intentionally run full access:
-
-```xml
-<key>CODEX_PROXY_SANDBOX</key>
-<string>danger-full-access</string>
-<key>CODEX_PROXY_APPROVAL_POLICY</key>
-<string>never</string>
-```
-
-That affects Codex-native tool execution inside the Codex app-server session. It does not change the OpenClaw external tool bridge: external OpenAI/OpenClaw tools are still emitted as `tool_calls` and dispatched by OpenClaw.
-
-## Operational docs
-
-- [macOS LaunchAgent](docs/macos-launchagent.md)
-- [OpenClaw provider setup](docs/openclaw.md)
-- [Model and protocol drift](MODEL_DRIFT.md)
-- [Release & soak checklist](scripts/release-checklist.sh)
-
-## Security model
-
-- Binds to localhost by default.
-- Does **not** read, store, print, or copy Codex OAuth tokens.
-- Delegates auth/session refresh to the official Codex CLI/app-server.
-- Uses a fresh ephemeral Codex thread per request unless sticky sessions are explicitly enabled and requested with `X-Codex-Proxy-Session-Key` or legacy `X-Codex-Proxy-Session`.
-- Requests default to conservative app-server parameters (`approvalPolicy: never`, `sandbox: read-only`) where supported. These are configurable via `CODEX_PROXY_APPROVAL_POLICY` and `CODEX_PROXY_SANDBOX` for trusted deployments that need more capability.
-
-Important caveat: Codex is an agent, not merely a text model. Keep this service private and localhost-only unless you add your own authentication, authorization, and sandbox policy review.
-
-## Development
-
-```bash
-npm install
-npm run build
-npm test
-```
-
-Run live smoke after starting the server:
-
-```bash
-npm run smoke
-```
-
-## Tool calling
-
-The proxy supports two tool-calling modes:
-
-1. **Structured output** (single schema-style function, e.g. LangChain `with_structured_output`): the proxy injects a JSON-schema conformance instruction and returns the result as a standard `tool_calls` response.
-2. **Operational tool bridge** (multi-tool agent loops, e.g. OpenClaw MCP tools): the proxy describes caller-dispatched external tools in the prompt and instructs the model to return `{"tool_call":{...}}` JSON when one of those external tools is needed. The proxy does **not** execute these tools — the caller (OpenClaw, LangChain, etc.) dispatches them and sends results back as `tool` messages. Codex keeps its native capabilities/tools as provided by the Codex app-server session and may use them alongside or instead of external tool calls when they are sufficient.
-
-Operational bridge responses may contain multiple `tool_call` JSON objects in one assistant turn. The proxy preserves their order and returns them as multiple OpenAI-style `message.tool_calls` entries, or as streaming `delta.tool_calls` chunks with `finish_reason: "tool_calls"` on the final tool chunk.
-
-This composable design ensures OpenClaw-dispatched tools and Codex-native capabilities are combined into a larger effective tool range rather than one suppressing or replacing the other.
-
-## Next features / plan
-
-The complete project plan lives in [`docs/OCTO_FEATURE_PLAN.md`](docs/OCTO_FEATURE_PLAN.md).
-
-Implemented through v0.4.8 plus the sticky-session implementation branch:
-
-- pooled/oneshot runtimes, opt-in sticky sessions, pricing/usage reporting, release checklist, LaunchAgent support, and local soak harness
-- configurable Codex sandbox/approval policy for trusted localhost deployments
-- composable external-tool bridge with multiple `tool_calls` in one assistant turn
-- practical Responses compatibility for string/message inputs, mixed content markers, function-call context, reasoning/summary/item references, metadata echoes, and streaming aliases
-- live validation: release checklist, Responses edge-case smoke, multi-tool smoke, raw HTTP fanout, and OpenClaw sub-agent fanout
-
-Recommended next work, in order:
-
-1. **Minimal durable response/thread state** — optional TTL-bounded filesystem/SQLite state for practical `previous_response_id` and restart-safe session metadata, without storing prompts or OAuth material.
-2. **Security and policy layer** — optional virtual API keys, per-key model/runtime/session/sandbox limits, origin validation, rate limits, and refusal/warnings for non-loopback bind without auth.
-3. **Approval and sandbox bridge** — expose Codex approval waits/decisions clearly instead of letting agent flows hang mysteriously.
-4. **Tool trace/replay** — request trace IDs, recent redacted traces, multi-tool-call replay data, app-server event class, fallback path, and tool-result reinjection records.
-5. **Thin observability export** — optional OpenTelemetry/Langfuse-style spans with redaction, disabled by default.
-
-Ongoing hygiene: keep README, package version, tags, `/health`, and infra docs synchronized. This project has enough moving parts now that stale docs are an actual production risk, because of course they are.
-
-Deprioritized unless a real client demands them: model routing, semantic caching, batch APIs, and WebSocket transport. Those are attractive traps. The proxy should remain a trustworthy bridge, not a second platform.
-
-## Caveats
-
-- Codex app-server is JSON-RPC and agent-oriented; this proxy maps it into OpenAI-ish response shapes.
-- `/v1/responses` is improved and useful, but still not full durable OpenAI Responses parity.
-- `previous_response_id` is not yet backed by durable state.
-- Image/audio/file inputs are flattened or represented as placeholders; real multimodal transport is not implemented yet.
-- Approval UI/bridge support is not implemented yet.
-- The proxy uses stdio transport. Codex WebSocket transport is documented as experimental/unsupported, so it is intentionally avoided.
-
-## License
-
-MIT
+本项目采用 [MIT 许可证](LICENSE)。
