@@ -21,20 +21,12 @@ import type { UserInput, UserImageInput } from "../types/codex.js";
 
 // ── Default and known models ────────────────────────────────────────
 
-const DEFAULT_MODEL = process.env.CODEX_PROXY_DEFAULT_MODEL || "gpt-5.5";
-
-export const AVAILABLE_MODELS = [
-  "gpt-5.5",
-  "gpt-5.4",
-  "gpt-5.4-mini",
-  "gpt-5.3-codex",
-  "gpt-5.3-codex-spark",
-  "gpt-5.2",
-] as const;
+import { CONFIG } from "../server/config.js";
+import { catalog } from "../server/catalog.js";
 
 /** Resolve model: use provided or fall back to default. */
 export function resolveModel(model?: string | null): string {
-  return model || DEFAULT_MODEL;
+  return model || CONFIG.defaultModel;
 }
 
 // ── Chat Completions → Codex ────────────────────────────────────────
@@ -576,15 +568,15 @@ function responseImagePartUrl(part: ResponseContentPart): string | null {
 
 // ── Model label canonicalization for metrics ────────────────────────
 
-const MODEL_LABEL_SET = new Set<string>(AVAILABLE_MODELS);
+
 
 export function canonicalModelLabel(model: string): string {
-  if (MODEL_LABEL_SET.has(model)) return model;
+  if (catalog.has(model)) return model;
   // Strip provider prefix if present (e.g. "codex-proxy/gpt-5.5")
   const slashIdx = model.indexOf("/");
   if (slashIdx !== -1) {
     const bare = model.slice(slashIdx + 1);
-    if (MODEL_LABEL_SET.has(bare)) return bare;
+    if (catalog.has(bare)) return bare;
   }
   return "other";
 }

@@ -31,7 +31,7 @@ test("metrics render request duration histogram and subprocess exits", () => {
   resetMetrics();
   recordRequest({
     endpoint: "responses",
-    model: "gpt-5.5",
+    model: "gpt-6.3-astra",
     runtime: "oneshot",
     status: "error",
     durationMs: 1200,
@@ -39,7 +39,7 @@ test("metrics render request duration histogram and subprocess exits", () => {
   recordSubprocessExit("signal");
 
   const rendered = renderMetrics();
-  assert.match(rendered, /codex_proxy_request_duration_seconds_bucket\{endpoint="responses",model="gpt-5\.5",runtime="oneshot",status="error",le="2\.500"\} 1/);
+  assert.match(rendered, /codex_proxy_request_duration_seconds_bucket\{endpoint="responses",model="gpt-6\.3-astra",runtime="oneshot",status="error",le="2\.500"\} 1/);
   assert.match(rendered, /codex_proxy_subprocess_exits_total\{reason="signal"\} 1/);
 });
 

@@ -1,5 +1,17 @@
 # codex-proxy
 
+[简体中文](README.zh-CN.md)
+
+[Docker and GitHub Actions deployment / Docker 镜像构建与部署](DOCKER.md)
+
+## Upstream and changes
+
+This version builds on [mehdic/codex-proxy](https://github.com/mehdic/codex-proxy) at commit [`da828da`](https://github.com/mehdic/codex-proxy/commit/da828dafa0bb98a932e022edb608e6b35f0a8d9b). Thanks to mehdic and the upstream contributors for the Codex CLI integration and OpenAI-compatible API. This version retains the original copyright notice and [MIT license](LICENSE).
+
+This version adds cached model discovery, proxy API key authentication, Docker Compose deployment, multi-architecture image publishing through GitHub Actions, and Chinese documentation.
+
+## Overview
+
 **Use your ChatGPT/Codex subscription through a local OpenAI-compatible API without copying Codex OAuth tokens into another app.**
 
 `codex-proxy` wraps the official `codex app-server` over stdio JSON-RPC and exposes a small localhost HTTP API compatible with OpenAI-style clients.
@@ -53,9 +65,8 @@ codex exec "Reply OK only."
 ## Install and run
 
 ```bash
-git clone https://github.com/mehdic/codex-proxy.git
-cd codex-proxy
-npm install
+# Run from the root of this version's checkout or extracted source archive.
+npm ci
 npm run build
 npm start
 ```
@@ -71,6 +82,12 @@ node dist/server/standalone.js 3470
 ```
 
 The standalone server handles `SIGINT` and `SIGTERM` by closing the HTTP server with a configurable grace period (`CODEX_PROXY_SHUTDOWN_GRACE_MS`, default `10000`).
+
+## Proxy API key
+
+Set `CODEX_PROXY_API_KEY` in the server environment before startup. Use a separate random token, for example one generated with `openssl rand -hex 32`. Enter that token in the client's API key field. The proxy checks `Authorization: Bearer <token>` before parsing requests, including on health and metrics endpoints. CORS preflight is exempt. Restart to rotate the token.
+
+Non-loopback binds require a key. For containers use `CODEX_PROXY_HOST=0.0.0.0` and publish only `127.0.0.1:3466:3466`. Use an SSH tunnel or HTTPS for remote clients. Keep credentials out of images and source control.
 
 ## Runtime modes
 
@@ -97,7 +114,7 @@ Pool controls:
 
 - `CODEX_PROXY_POOL_MAX` default `32`: maximum live app-server workers.
 - `CODEX_PROXY_POOL_TTL_MS` default `600000`: idle worker TTL.
-- `CODEX_PROXY_PREWARM_MODELS` default `gpt-5.5,gpt-5.4-mini`: models to prewarm at startup.
+- `CODEX_PROXY_PREWARM_MODELS` sets the models to prewarm at startup. Defaults to the configured default model.
 - `CODEX_PROXY_INIT_POOL=0`: disables startup prewarm.
 - `CODEX_PROXY_FALLBACK_ON_POOL_FAILURE=0`: disables retrying eligible pool transport failures with one-shot before any HTTP response is committed.
 
@@ -195,16 +212,9 @@ If Codex does not report usage, the proxy falls back to a conservative local tok
 
 ## Models
 
-The proxy passes model names to Codex app-server. Current default is `gpt-5.5`.
+The proxy passes explicit model names through to Codex. Requests without a model use `gpt-6.3-astra` unless overridden by `CODEX_PROXY_DEFAULT_MODEL`.
 
-Advertised models:
-
-- `gpt-5.5`
-- `gpt-5.4`
-- `gpt-5.4-mini`
-- `gpt-5.3-codex`
-- `gpt-5.3-codex-spark`
-- `gpt-5.2`
+Both `/models` and `/v1/models` fetch the visible Codex app-server `model/list` catalog on demand. Results are shared for five minutes. If discovery fails, the proxy serves the last successful list or the configured default alone and retries on the next request after 15 seconds. Discovery makes no inference requests. Listed models may still require additional account access.
 
 ## OpenClaw example
 
@@ -242,6 +252,7 @@ More detail: [docs/openclaw.md](docs/openclaw.md).
 | Variable | Default | Effect |
 |---|---:|---|
 | `CODEX_PROXY_PORT` | `3466` | HTTP port |
+| `CODEX_PROXY_API_KEY` | unset | Shared Bearer token. Required for non-loopback listeners. |
 | `CODEX_PROXY_HOST` | `127.0.0.1` | HTTP bind host. Keep localhost unless you really know what you are doing. |
 | `CODEX_PROXY_MAX_BODY` | `8mb` | JSON body limit |
 | `CODEX_PROXY_DEFAULT_MODEL` | `gpt-5.5` | Default model when client omits one |

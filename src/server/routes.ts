@@ -5,7 +5,7 @@
 import { Router, type Request, type Response } from "express";
 import { v4 as uuid } from "uuid";
 import {
-  AVAILABLE_MODELS,
+
   resolveModel,
   chatRequestToOptions,
   responsesRequestToOptions,
@@ -40,6 +40,7 @@ import { resolveRuntime, type RuntimeMode } from "../subprocess/runtime.js";
 import { resolveSessionOptions, type ResolvedSessionOptions } from "./sticky-options.js";
 import { startSseKeepalive, guardedWrite, createSseKeepaliveComment } from "./keepalive.js";
 import { incCounter, observeHistogram, recordFallback, recordRequest, renderMetrics, recordStickySessionMode } from "./metrics.js";
+import { catalog } from "./catalog.js";
 import { CONFIG } from "./config.js";
 import { CodexProxyError, invalidRequestError, mapErrorToHttp } from "./errors.js";
 import { NAME, VERSION } from "./version.js";
@@ -56,8 +57,8 @@ type EndpointName = "chat_completions" | "responses";
 
 const MODEL_CREATED = Math.floor(Date.now() / 1000);
 
-function buildModelList(): ModelListResponse {
-  const data: ModelObject[] = AVAILABLE_MODELS.map((id) => ({
+function buildModelList(models: readonly string[]): ModelListResponse {
+  const data: ModelObject[] = models.map((id) => ({
     id,
     object: "model" as const,
     created: MODEL_CREATED,
@@ -129,8 +130,8 @@ export function createRouter(): Router {
   });
 
   // Models
-  const handleModels = (_req: Request, res: Response) => {
-    res.json(buildModelList());
+  const handleModels = async (_req: Request, res: Response) => {
+    res.json(buildModelList(await catalog.get()));
   };
   router.get("/models", handleModels);
   router.get("/v1/models", handleModels);

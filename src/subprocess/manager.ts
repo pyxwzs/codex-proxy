@@ -112,7 +112,7 @@ export class CodexSubprocess {
     this.proc = spawn(codexBin, args, {
       cwd: options.cwd || process.cwd(),
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env },
+      env: { ...process.env, CODEX_PROXY_API_KEY: undefined },
     });
 
     this.proc.stdout!.on("data", (chunk: Buffer) => {
@@ -177,6 +177,13 @@ export class CodexSubprocess {
     this.sendNotification("initialized");
 
     return initResult;
+  }
+
+  listModels(cursor?: string) {
+    return this.sendRequest<{
+      data: { model?: string; id: string; hidden?: boolean }[];
+      nextCursor?: string | null;
+    }>("model/list", { cursor, includeHidden: false });
   }
 
   /** Start a Codex thread on this app-server worker. */

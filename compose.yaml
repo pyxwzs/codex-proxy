@@ -1,0 +1,15 @@
+services:
+  proxy:
+    image: ${CODEX_PROXY_IMAGE:?Set CODEX_PROXY_IMAGE in .env}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    ports:
+      - "127.0.0.1:3466:3466"
+    environment:
+      CODEX_PROXY_API_KEY: ${CODEX_PROXY_API_KEY:?Set CODEX_PROXY_API_KEY in .env}
+      CODEX_PROXY_DEFAULT_MODEL: ${CODEX_PROXY_DEFAULT_MODEL:-gpt-6.3-astra}
+    volumes:
+      - codex-data:/home/node/.codex
+volumes:
+  codex-data:

@@ -1,5 +1,6 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { createServer, type Server } from "node:http";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { v4 as uuid } from "uuid";
 import { CONFIG, parseConfig } from "./config.js";
 import { createRouter } from "./routes.js";
@@ -32,6 +33,23 @@ export function createApp(options: Pick<ServerOptions, "maxBodySize"> = {}): Exp
         res.status(204).end();
         return;
       }
+      next();
+    });
+  }
+  const key = process.env.CODEX_PROXY_API_KEY?.trim();
+  if (key) {
+    const digest = (value: string) => createHash("sha256").update(value).digest();
+    const expected = digest(key);
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const token = /^Bearer +([^\s]+)$/i.exec(req.get("authorization") ?? "")?.[1];
+      if (!token || !timingSafeEqual(digest(token), expected)) {
+        res.setHeader("WWW-Authenticate", "Bearer");
+        res.status(401).json({
+          error: { message: "Missing or invalid API key", type: "authentication_error", code: "invalid_api_key" },
+        });
+        return;
+      }
+      delete req.headers.authorization;
       next();
     });
   }
@@ -78,6 +96,9 @@ export function createApp(options: Pick<ServerOptions, "maxBodySize"> = {}): Exp
 export async function startServer(options: ServerOptions = {}) {
   const cfg = parseConfig(process.env);
   const host = options.host || cfg.host;
+  if (!["127.0.0.1", "::1", "localhost"].includes(host) && !process.env.CODEX_PROXY_API_KEY?.trim()) {
+    throw new Error("Set CODEX_PROXY_API_KEY before binding to a non-loopback address");
+  }
   const port = options.port ?? cfg.port;
   const app = createApp(options);
 
